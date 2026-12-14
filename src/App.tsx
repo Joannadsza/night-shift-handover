@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import Heatmap from './components/Heatmap.tsx';
 import Incidents from './components/Incidents.tsx';
 import Suspects from './components/Suspects.tsx';
+import Charts from './components/Charts.tsx';
+import Wall from './components/Wall.tsx';
 import type { Results } from './types.ts';
 
 export default function App() {
@@ -18,6 +20,11 @@ export default function App() {
 
   if (error) return <p className="status" role="alert">Could not load results: {error}</p>;
   if (!data) return <p className="status">Loading last night…</p>;
+
+  const showSite = (id: string) => {
+    setSite(id);
+    document.getElementById('timeline')?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const { answers, incidents, suspects } = data;
   const stats = [
@@ -43,8 +50,12 @@ export default function App() {
           </div>
         ))}
       </dl>
+      <Wall data={data} onSelect={showSite} />
+      <Charts data={data} />
       <Suspects suspects={suspects} onSelect={setSite} />
-      <Heatmap data={data} site={site} />
+      <div id="timeline">
+        <Heatmap data={data} site={site} />
+      </div>
       <Incidents incidents={incidents} site={site} onSelect={setSite} />
     </main>
   );

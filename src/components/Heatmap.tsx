@@ -5,7 +5,7 @@ import type { Results } from '../types.ts';
 const ROW = 2;
 const STEP = 300_000;
 const shade = (state: string) =>
-  state === '.' ? '#3a4352' : state === 'x' ? '#ff6b6b' : `hsl(190 65% ${14 + Number(state) * 6}%)`;
+  state === '.' ? '#3a4352' : state === 'x' ? '#ff6b6b' : `hsl(145 55% ${18 + Number(state) * 5}%)`;
 
 export default function Heatmap({ data, site }: { data: Results; site: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -25,7 +25,7 @@ export default function Heatmap({ data, site }: { data: Results; site: string | 
     });
     ctx.fillStyle = '#c792ff';
     for (const s of data.suspects) {
-      ctx.fillRect((s.start - data.start) / STEP, cells.indexOf(s.cellId) * ROW, (s.end - s.start) / STEP, ROW);
+      ctx.fillRect((s.start - data.start) / STEP, cells.indexOf(s.cellId) * ROW - 1, (s.end - s.start) / STEP, ROW + 2);
     }
     if (site) {
       const first = cells.findIndex((c) => c.startsWith(`${site}-`));
