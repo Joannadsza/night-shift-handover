@@ -2,7 +2,7 @@
 
 export const INTERVAL_MS = 5 * 60 * 1000;
 export const BYTES_PER_GB = 1_000_000_000;
-const MIN_DOWN_INTERVALS = 2;
+const MIN_DOWN_INTERVALS = 3;
 const RATIO_VENDOR = 'CHARLIE'; // sends PRB as 0-1, unlike the data dictionary says
 
 export interface Reading {

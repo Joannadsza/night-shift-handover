@@ -5,6 +5,8 @@ import { BYTES_PER_GB, INTERVAL_MS, isPlanned, type Span } from './rules.ts';
 import type { Row, Summary, ToWorker } from './worker.ts';
 
 const WORKERS = Number(process.argv[2] ?? 4);
+// extra files (late data) are applied on top of the state built from the main feed
+const FILES = ['data/kpi_5min.csv', ...process.argv.slice(3)];
 const BATCH_SIZE = 2000;
 const MAX_IN_FLIGHT = 4; // back-pressure: unprocessed batches per worker
 
@@ -59,40 +61,43 @@ function shardOf(siteId: string): number {
 
 const startedAt = performance.now();
 const workers = Array.from({ length: WORKERS }, createWorker);
-const input = createInterface({ input: createReadStream('data/kpi_5min.csv'), crlfDelay: Infinity });
-
 let rows = 0;
-let isHeader = true;
 let start = Infinity;
 let end = -Infinity;
 
-for await (const line of input) {
-  if (isHeader || !line) {
-    isHeader = false;
-    continue;
+
+for (const file of FILES) {
+  const input = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
+  let isHeader = true;
+
+  for await (const line of input) {
+    if (isHeader || !line) {
+      isHeader = false;
+      continue;
+    }
+    const [seq, ts, cellId, bytes, prb, , , , availSec] = line.split(',');
+    const info = cellInfo.get(cellId);
+    if (!info) continue;
+    rows++;
+
+    const time = Date.parse(ts);
+    start = Math.min(start, time);
+    end = Math.max(end, time);
+
+    const worker = workers[shardOf(info.siteId)];
+    worker.batch.push({
+      cellId,
+      ...info,
+      time,
+      reading: {
+        seq: Number(seq),
+        bytes: bytes ? Number(bytes) : null,
+        prb: prb ? Number(prb) : null,
+        down: availSec === '0',
+      },
+    });
+    if (worker.batch.length >= BATCH_SIZE) await worker.flush();
   }
-  const [seq, ts, cellId, bytes, prb, , , , availSec] = line.split(',');
-  const info = cellInfo.get(cellId);
-  if (!info) continue;
-  rows++;
-
-  const time = Date.parse(ts);
-  start = Math.min(start, time);
-  end = Math.max(end, time);
-
-  const worker = workers[shardOf(info.siteId)];
-  worker.batch.push({
-    cellId,
-    ...info,
-    time,
-    reading: {
-      seq: Number(seq),
-      bytes: bytes ? Number(bytes) : null,
-      prb: prb ? Number(prb) : null,
-      down: availSec === '0',
-    },
-  });
-  if (worker.batch.length >= BATCH_SIZE) await worker.flush();
 }
 
 for (const worker of workers) {
