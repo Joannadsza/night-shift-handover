@@ -18,6 +18,9 @@ export interface Suspect {
   slots: number;
   todayBytes: number;
   yesterdayBytes: number;
+  // evidence: volume per interval for that whole day and the day before
+  today: (number | null)[];
+  yesterday: (number | null)[];
 }
 
 export function findSleeping(cellId: string, samples: Map<number, Sample>): Suspect[] {
@@ -25,7 +28,12 @@ export function findSleeping(cellId: string, samples: Map<number, Sample>): Susp
   let run: Suspect | null = null;
 
   const close = () => {
-    if (run && run.slots >= MIN_SLOTS) found.push(run);
+    if (run && run.slots >= MIN_SLOTS) {
+      const day = Math.floor(run.start / DAY_MS) * DAY_MS;
+      const series = (from: number) =>
+        Array.from({ length: DAY_MS / INTERVAL_MS }, (_, i) => samples.get(from + i * INTERVAL_MS)?.volume ?? null);
+      found.push({ ...run, today: series(day), yesterday: series(day - DAY_MS) });
+    }
     run = null;
   };
 
@@ -40,7 +48,7 @@ export function findSleeping(cellId: string, samples: Map<number, Sample>): Susp
       close();
       continue;
     }
-    run ??= { cellId, start: time, end: time, slots: 0, todayBytes: 0, yesterdayBytes: 0 };
+    run ??= { cellId, start: time, end: time, slots: 0, todayBytes: 0, yesterdayBytes: 0, today: [], yesterday: [] };
     run.end = time + INTERVAL_MS;
     run.slots++;
     run.todayBytes += today.volume;
