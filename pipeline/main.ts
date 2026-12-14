@@ -1,7 +1,7 @@
 import { createReadStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { Worker } from 'node:worker_threads';
-import { BYTES_PER_GB, isPlanned, type Span } from './rules.ts';
+import { BYTES_PER_GB, INTERVAL_MS, isPlanned, type Span } from './rules.ts';
 import type { Row, Summary, ToWorker } from './worker.ts';
 
 const WORKERS = Number(process.argv[2] ?? 4);
@@ -63,6 +63,8 @@ const input = createInterface({ input: createReadStream('data/kpi_5min.csv'), cr
 
 let rows = 0;
 let isHeader = true;
+let start = Infinity;
+let end = -Infinity;
 
 for await (const line of input) {
   if (isHeader || !line) {
@@ -74,11 +76,15 @@ for await (const line of input) {
   if (!info) continue;
   rows++;
 
+  const time = Date.parse(ts);
+  start = Math.min(start, time);
+  end = Math.max(end, time);
+
   const worker = workers[shardOf(info.siteId)];
   worker.batch.push({
     cellId,
     ...info,
-    time: Date.parse(ts),
+    time,
     reading: {
       seq: Number(seq),
       bytes: bytes ? Number(bytes) : null,
@@ -91,7 +97,7 @@ for await (const line of input) {
 
 for (const worker of workers) {
   await worker.flush();
-  worker.post({ type: 'end' });
+  worker.post({ type: 'end', start, slots: (end - start) / INTERVAL_MS + 1 });
 }
 const summaries = await Promise.all(workers.map((w) => w.summary));
 const seconds = (performance.now() - startedAt) / 1000;
@@ -109,8 +115,22 @@ const answers = {
   meanPrb: (sum((s) => s.prbSum) / sum((s) => s.prbCount)).toFixed(2),
 };
 
+const suspects = summaries
+  .flatMap((s) => s.suspects)
+  .sort((a, b) => b.yesterdayBytes - a.yesterdayBytes);
+const timelines = Object.assign({}, ...summaries.map((s) => s.timelines));
+
 mkdirSync('public', { recursive: true });
-writeFileSync('public/results.json', JSON.stringify({ answers, incidents }));
+writeFileSync('public/results.json', JSON.stringify({ start, answers, incidents, suspects, timelines }));
 
 console.log(answers);
+console.table(
+  suspects.map((s) => ({
+    cell: s.cellId,
+    fromUtc: new Date(s.start).toISOString().slice(5, 16),
+    hours: ((s.end - s.start) / 3_600_000).toFixed(1),
+    todayGb: (s.todayBytes / BYTES_PER_GB).toFixed(3),
+    yesterdayGb: (s.yesterdayBytes / BYTES_PER_GB).toFixed(3),
+  })),
+);
 console.log({ workers: WORKERS, rows, seconds: seconds.toFixed(2), rowsPerSecond: Math.round(rows / seconds) });
